@@ -1,6 +1,7 @@
 from flask import Flask, request
 import os
 import json
+import re
 import requests
 import logging
 import hashlib
@@ -85,17 +86,91 @@ def normalize_to_timestamp(date_str):
     return date_str
 
 
+# Normalizzazione Città
+CITY_MAPPING = {
+    # Florence
+    "firenze": "Florence",
+    "florence": "Florence",
+    # Genoa
+    "genova": "Genoa",
+    "genoa": "Genoa",
+    # London
+    "londra": "London",
+    "london": "London",
+    # Milan
+    "milano": "Milan",
+    "milan": "Milan",
+    # Monticello d'Alba
+    "alba": "Monticello d'Alba",
+    "monticello": "Monticello d'Alba",
+    "monticello d'alba": "Monticello d'Alba",
+    "monticello d’alba": "Monticello d'Alba",
+    # Munich
+    "monaco": "Munich",
+    "monaco di baviera": "Munich",
+    "munich": "Munich",
+    "münchen": "Munich",
+    "muenchen": "Munich",
+    # Paris
+    "parigi": "Paris",
+    "paris": "Paris",
+    # Rome
+    "roma": "Rome",
+    "rome": "Rome",
+    # Stockholm
+    "stoccolma": "Stockholm",
+    "stockholm": "Stockholm",
+    # Turin
+    "torino": "Turin",
+    "turin": "Turin",
+    # Invariati
+    "bologna": "Bologna",
+    "piacenza": "Piacenza",
+    "pinerolo": "Pinerolo",
+    "trieste": "Trieste",
+    "verona": "Verona",
+}
+
+
+def normalize_city(raw_city, title=None):
+    """
+    Normalizza il nome della città secondo lo standard ufficiale internazionale.
+    Se raw_city non è mappato o è assente, tenta la deduzione dal titolo del locale.
+    """
+    if raw_city and isinstance(raw_city, str):
+        clean_key = raw_city.strip().lower()
+        if clean_key in CITY_MAPPING:
+            return CITY_MAPPING[clean_key]
+        for k, standard_name in CITY_MAPPING.items():
+            if k in clean_key:
+                return standard_name
+
+    # Fallback dal titolo del locale (es. "Eataly Milano Smeraldo")
+    if title and isinstance(title, str):
+        title_lower = title.strip().lower()
+        for k, standard_name in CITY_MAPPING.items():
+            if re.search(r'\b' + re.escape(k) + r'\b', title_lower):
+                return standard_name
+
+    if raw_city and isinstance(raw_city, str):
+        return raw_city.strip().title()
+
+    return raw_city
+
+
 # Funzioni di mapping per canale
 def map_record_gmb(rec, brand=DEFAULT_BRAND):
     rating = safe_int(rec.get("stars"))
     sentiment = rec.get("sentiment") or None
     location_obj = rec.get("location") or {}
+    raw_title = rec.get("title")
+    raw_city = rec.get("city")
     return {
         "source": "gmb",
         "review_id": str(rec.get("reviewId") or "").strip(),
         "date": rec.get("publishedAtDate"),
-        "title": rec.get("title"),
-        "city": rec.get("city"),
+        "title": raw_title,
+        "city": normalize_city(raw_city, title=raw_title),
         "rating": rating,
         "text": rec.get("text"),
         "username": rec.get("name"),
@@ -131,12 +206,14 @@ def map_record_tripadvisor(rec, brand=DEFAULT_BRAND):
     sentiment = rec.get("sentiment") or None
     raw_date = rec.get("publishedDate")
     place_info = rec.get("placeInfo") or {}
+    raw_title = place_info.get("name")
+    raw_city = (place_info.get("addressObj") or {}).get("city")
     return {
         "source": "tripadvisor",
         "review_id": str(rec.get("id") or "").strip(),
         "date": normalize_to_timestamp(raw_date),  # ← converte "YYYY-MM-DD" → "YYYY-MM-DDT00:00:00"
-        "title": place_info.get("name"),
-        "city": (place_info.get("addressObj") or {}).get("city"),
+        "title": raw_title,
+        "city": normalize_city(raw_city, title=raw_title),
         "rating": rating,
         "text": rec.get("text"),
         "username": (rec.get("user") or {}).get("name"),
@@ -152,6 +229,8 @@ def map_record_thefork(rec, brand=DEFAULT_BRAND):
     rating = normalize_thefork_rating(raw_rating)
     sentiment = rec.get("sentiment") or None
     raw_date = rec.get("created_at")
+    raw_title = rec.get("restaurant_name")
+    raw_city = rec.get("restaurant_city")
     
     # Gestione username con fallback su nome e cognome
     username = rec.get("reviewer_username")
@@ -164,8 +243,8 @@ def map_record_thefork(rec, brand=DEFAULT_BRAND):
         "source": "thefork",
         "review_id": str(rec.get("review_id") or "").strip(),
         "date": normalize_to_timestamp(raw_date),
-        "title": rec.get("restaurant_name"),
-        "city": rec.get("restaurant_city"),
+        "title": raw_title,
+        "city": normalize_city(raw_city, title=raw_title),
         "rating": rating,
         "text": rec.get("review_body"),
         "username": username,
@@ -331,3 +410,4 @@ def webhook_handler():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))
+
