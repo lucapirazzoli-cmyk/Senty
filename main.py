@@ -58,19 +58,6 @@ def generate_id_from_tripadvisor(rec):
     return hashlib.md5(base_str.encode('utf-8')).hexdigest()
 
 
-def map_sentiment(rating, sentiment):
-    """Se sentiment è null, lo calcola dal rating."""
-    if sentiment:
-        return sentiment
-    if rating in (1, 2):
-        return "Negativo"
-    elif rating == 3:
-        return "Neutro"
-    elif rating in (4, 5):
-        return "Positivo"
-    return None
-
-
 def normalize_to_timestamp(date_str):
     """
     Converte una stringa data in formato timestamp compatibile con BigQuery.
@@ -161,7 +148,6 @@ def normalize_city(raw_city, title=None):
 # Funzioni di mapping per canale
 def map_record_gmb(rec, brand=DEFAULT_BRAND):
     rating = safe_int(rec.get("stars"))
-    sentiment = rec.get("sentiment") or None
     location_obj = rec.get("location") or {}
     raw_title = rec.get("title")
     raw_city = rec.get("city")
@@ -174,7 +160,7 @@ def map_record_gmb(rec, brand=DEFAULT_BRAND):
         "rating": rating,
         "text": rec.get("text"),
         "username": rec.get("name"),
-        "sentiment_": map_sentiment(rating, sentiment),
+        "sentiment_": None,  # Popolato dal job LLM API CALL (AI se c'è testo, fallback da rating se testo vuoto)
         "address": rec.get("address"),
         "latitudine": safe_float(location_obj.get("lat")),
         "longitudine": safe_float(location_obj.get("lng")),
@@ -203,7 +189,6 @@ def normalize_thefork_rating(val):
 
 def map_record_tripadvisor(rec, brand=DEFAULT_BRAND):
     rating = safe_int(rec.get("rating"))
-    sentiment = rec.get("sentiment") or None
     raw_date = rec.get("publishedDate")
     place_info = rec.get("placeInfo") or {}
     raw_title = place_info.get("name")
@@ -217,7 +202,7 @@ def map_record_tripadvisor(rec, brand=DEFAULT_BRAND):
         "rating": rating,
         "text": rec.get("text"),
         "username": (rec.get("user") or {}).get("name"),
-        "sentiment_": map_sentiment(rating, sentiment),
+        "sentiment_": None,  # Popolato dal job LLM API CALL (AI se c'è testo, fallback da rating se testo vuoto)
         "latitudine": safe_float(place_info.get("latitude")),
         "longitudine": safe_float(place_info.get("longitude")),
         "brands": brand,
@@ -227,7 +212,6 @@ def map_record_tripadvisor(rec, brand=DEFAULT_BRAND):
 def map_record_thefork(rec, brand=DEFAULT_BRAND):
     raw_rating = rec.get("rating_value")
     rating = normalize_thefork_rating(raw_rating)
-    sentiment = rec.get("sentiment") or None
     raw_date = rec.get("created_at")
     raw_title = rec.get("restaurant_name")
     raw_city = rec.get("restaurant_city")
@@ -248,7 +232,7 @@ def map_record_thefork(rec, brand=DEFAULT_BRAND):
         "rating": rating,
         "text": rec.get("review_body"),
         "username": username,
-        "sentiment_": map_sentiment(rating, sentiment),
+        "sentiment_": None,  # Popolato dal job LLM API CALL (AI se c'è testo, fallback da rating se testo vuoto)
         "address": rec.get("restaurant_address"),
         "latitudine": safe_float(rec.get("restaurant_latitude")),
         "longitudine": safe_float(rec.get("restaurant_longitude")),
@@ -410,4 +394,3 @@ def webhook_handler():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))
-
